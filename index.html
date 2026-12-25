@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Martelophone 0.1</title>
+<style>
+body{margin:0;background:#111722;color:#f4f5f8;font:16px system-ui;display:grid;place-items:center;min-height:100vh;padding:20px;box-sizing:border-box}
+main{width:min(100%,480px);background:#1b2431;border:1px solid #354154;border-radius:24px;padding:24px;box-sizing:border-box}
+h1{margin:0 0 6px}p{color:#aebbd0}button,select{font:inherit;border:0;border-radius:12px;padding:14px}button{width:100%;font-weight:700;background:#d9e6ff;color:#111722;margin-top:18px}
+select{background:#303b4b;color:white}.note{font-size:38px;font-weight:750;margin-top:14px}.status{margin:16px 0;color:#b7c3d4}small{color:#95a2b6;line-height:1.5;display:block;margin-top:18px}
+</style>
+<main><h1>Martelophone</h1><p>Prototype 0.1 · écoute et réponse musicale</p>
+<label>Timbre <select id="voice"><option value="sawtooth">Violon synthétique</option><option value="triangle">Piano synthétique</option></select></label>
+<div class="status" id="status">Microphone arrêté</div><button id="toggle">Démarrer l’écoute</button>
+<div class="note" id="note">—</div><div id="hz">Joue une note tenue, puis une petite phrase.</div>
+<small>Essai expérimental : détection monophonique approximative. Le prototype ne comprend pas encore les accords, le tempo ni l’harmonie.</small></main>
+<script>
+const $=id=>document.getElementById(id), names=['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+let ctx,an,stream,run=false,phrase=[],last=-1,lastSound=0,lastAdd=0;
+function detect(b,sr){let energy=0;for(let x of b)energy+=x*x;if(Math.sqrt(energy/b.length)<.014)return null;
+let bestLag=0,best=-1;for(let lag=Math.floor(sr/950);lag<Math.min(Math.floor(sr/75),b.length/2);lag++){let c=0;for(let i=0;i<b.length-lag;i++)c+=b[i]*b[i+lag];c/=b.length-lag;if(c>best){best=c;bestLag=lag}}
+return bestLag?sr/bestLag:null}
+function reply(ns){let t=ctx.currentTime+.08;ns.slice(-8).reverse().forEach((m,i)=>{let o=ctx.createOscillator(),g=ctx.createGain();o.type=$('voice').value;o.frequency.value=440*2**((m+([12,7][i%2])-69)/12);g.gain.setValueAtTime(.0001,t+i*.25);g.gain.exponentialRampToValueAtTime(.13,t+i*.25+.025);g.gain.exponentialRampToValueAtTime(.0001,t+i*.25+.32);o.connect(g);g.connect(ctx.destination);o.start(t+i*.25);o.stop(t+i*.25+.34)})}
+function loop(){if(!run)return;let b=new Float32Array(an.fftSize);an.getFloatTimeDomainData(b);let hz=detect(b,ctx.sampleRate),now=performance.now();
+if(hz&&hz<1000){lastSound=now;let m=Math.round(69+12*Math.log2(hz/440));$('note').textContent=names[(m%12+12)%12]+' '+(Math.floor(m/12)-1);$('hz').textContent=hz.toFixed(1)+' Hz';if(m!==last&&now-lastAdd>130){phrase.push(m);if(phrase.length>12)phrase.shift();last=m;lastAdd=now}}
+else if(now-lastSound>900&&phrase.length>=2){reply(phrase);phrase=[];last=-1;$('status').textContent='Réponse jouée · rejoue quand tu veux'}
+requestAnimationFrame(loop)}
+$('toggle').onclick=async()=>{if(run){run=false;stream?.getTracks().forEach(t=>t.stop());$('toggle').textContent='Démarrer l’écoute';$('status').textContent='Microphone arrêté';return}
+try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});ctx=new AudioContext();await ctx.resume();let src=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=4096;src.connect(an);run=true;phrase=[];last=-1;lastSound=performance.now();$('toggle').textContent='Arrêter l’écoute';$('status').textContent='Micro actif · joue une phrase puis fais une pause';loop()}
+catch(e){$('status').textContent='Micro refusé : autorise le microphone dans Safari.'}}
+</script>
